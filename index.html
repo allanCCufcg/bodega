@@ -196,6 +196,15 @@
     text-align: center; background: var(--azul-claro); color: var(--azul-escuro); border-radius: 6px;
     padding: 8px; font-size: 12px; cursor: pointer; margin: 0; text-transform: none; font-weight: bold;
   }
+  .comprovante-pix {
+    display: none; margin-top: 10px; padding: 10px; background: var(--fundo-campo);
+    border: 1px solid var(--borda); border-radius: 8px;
+  }
+  .comprovante-pix.mostrar { display: block; }
+  .comprovante-status { font-size: 12px; color: var(--verde); margin-top: 6px; }
+  .camera-preview { width: 100%; max-height: 55vh; background: #111; object-fit: contain; border-radius: 8px; }
+  .camera-acoes { display: flex; gap: 8px; margin-top: 12px; }
+  .camera-acoes .btn { flex: 1; }
 
   /* ── PRODUTOS (admin) ── */
   .produtos-admin-lista { display: flex; flex-direction: column; gap: 8px; }
@@ -377,6 +386,15 @@
       <div id="troco-info" style="font-size:12.5px; color:var(--azul); margin-top:4px; font-style:italic;"></div>
     </div>
 
+    <div id="comprovante-pix" class="comprovante-pix">
+      <label style="margin-top:0">Comprovante Pix (opcional)</label>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-secundario" onclick="abrirCameraPix()">📷 Tirar foto</button>
+        <label class="btn btn-secundario" style="text-align:center; text-transform:none; margin:0; flex:1; cursor:pointer;">🖼️ Escolher arquivo<input type="file" accept="image/*" id="comprovante-pix-input" style="display:none" onchange="lidarComComprovante(event)"></label>
+      </div>
+      <div id="comprovante-status" class="comprovante-status"></div>
+    </div>
+
     <label>Atendente (opcional)</label>
     <input type="text" id="carrinho-atendente" placeholder="Ex: Equipe Bodega">
 
@@ -386,6 +404,21 @@
     <button class="btn btn-primario btn-bloco" style="margin-top:14px" id="btn-finalizar-venda" onclick="finalizarVenda()">
       ✅ Finalizar Venda
     </button>
+  </div>
+</div>
+
+<!-- ===================== MODAL: CAMERA DO COMPROVANTE PIX ===================== -->
+<div class="overlay" id="overlay-camera-pix">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>📷 Comprovante Pix</h3>
+      <button class="fechar" onclick="fecharCameraPix()">×</button>
+    </div>
+    <video id="camera-pix-video" class="camera-preview" autoplay playsinline></video>
+    <div class="camera-acoes">
+      <button type="button" class="btn btn-primario" onclick="capturarComprovantePix()">Capturar foto</button>
+      <button type="button" class="btn btn-secundario" onclick="fecharCameraPix()">Cancelar</button>
+    </div>
   </div>
 </div>
 
@@ -451,6 +484,8 @@ let filtroCategoriaVenda = 'Todos';
 let filtroCategoriaAdmin = 'Todos';
 let fotoBase64Selecionada = null;
 let fotoFoiRemovida = false;
+let comprovantePixBase64 = null;
+let cameraPixStream = null;
 
 // =============================================================================
 // HELPERS DE API
@@ -613,6 +648,9 @@ function montarOpcoesPagamento() {
       btn.classList.add('selecionado');
       const isDinheiro = fp.toLowerCase().includes('dinheiro');
       document.getElementById('troco-wrapper').style.display = isDinheiro ? 'block' : 'none';
+      const isPix = fp.toLowerCase().includes('pix');
+      document.getElementById('comprovante-pix').classList.toggle('mostrar', isPix);
+      if (!isPix) limparComprovantePix();
       if (!isDinheiro) document.getElementById('valor-recebido').value = '';
       calcularTroco();
     };
@@ -672,6 +710,66 @@ function calcularTroco() {
       ? 'Troco a devolver: ' + brl(troco)
       : '⚠️ Faltam ' + brl(Math.abs(troco));
   } else info.textContent = '';
+}
+
+function limparComprovantePix() {
+  comprovantePixBase64 = null;
+  document.getElementById('comprovante-pix-input').value = '';
+  document.getElementById('comprovante-status').textContent = '';
+}
+
+function atualizarStatusComprovante() {
+  document.getElementById('comprovante-status').textContent = comprovantePixBase64
+    ? '✅ Comprovante anexado.'
+    : '';
+}
+
+function lidarComComprovante(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  redimensionarImagem(file, 1280, 0.8).then(base64 => {
+    comprovantePixBase64 = base64;
+    atualizarStatusComprovante();
+  }).catch(() => mostrarToast('❌ Não foi possível carregar o comprovante.', 'erro'));
+}
+
+async function abrirCameraPix() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    mostrarToast('❌ A câmera precisa ser acessada por HTTPS ou localhost.', 'erro');
+    return;
+  }
+  try {
+    cameraPixStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    document.getElementById('camera-pix-video').srcObject = cameraPixStream;
+    abrirModal('overlay-camera-pix');
+  } catch (err) {
+    mostrarToast('❌ Não foi possível acessar a câmera.', 'erro');
+  }
+}
+
+function fecharCameraPix() {
+  if (cameraPixStream) {
+    cameraPixStream.getTracks().forEach(track => track.stop());
+    cameraPixStream = null;
+  }
+  document.getElementById('camera-pix-video').srcObject = null;
+  fecharModal('overlay-camera-pix');
+}
+
+function capturarComprovantePix() {
+  const video = document.getElementById('camera-pix-video');
+  if (!video.videoWidth || !video.videoHeight) {
+    mostrarToast('❌ Aguarde a câmera iniciar.', 'erro');
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  const escala = Math.min(1, 1280 / video.videoWidth);
+  canvas.width = Math.round(video.videoWidth * escala);
+  canvas.height = Math.round(video.videoHeight * escala);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  comprovantePixBase64 = canvas.toDataURL('image/jpeg', 0.8);
+  atualizarStatusComprovante();
+  fecharCameraPix();
 }
 document.getElementById('valor-recebido').addEventListener('input', calcularTroco);
 
@@ -790,6 +888,11 @@ async function finalizarVenda() {
       observacoes:
         obs,
 
+      comprovantePix:
+        formaPagamentoSelecionada.toLowerCase().includes('pix')
+          ? comprovantePixBase64
+          : null,
+
       data:
         hojeISO(),
 
@@ -847,6 +950,9 @@ async function finalizarVenda() {
     document.getElementById(
       'troco-info'
     ).textContent = '';
+
+    limparComprovantePix();
+    document.getElementById('comprovante-pix').classList.remove('mostrar');
 
     atualizarBarraCarrinho();
 
@@ -959,6 +1065,17 @@ function montarSelectCategoriaProduto() {
   });
 }
 
+function normalizarTexto(texto) {
+  return String(texto || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+function selecionarCategoria(valor) {
+  const sel = document.getElementById('produto-categoria');
+  const categoriaNormalizada = normalizarTexto(valor);
+  const opcao = Array.from(sel.options).find(opt => normalizarTexto(opt.value) === categoriaNormalizada);
+  sel.value = opcao ? opcao.value : '';
+}
+
 function abrirModalProduto(produto) {
   fotoBase64Selecionada = null;
   fotoFoiRemovida = false;
@@ -971,7 +1088,7 @@ function abrirModalProduto(produto) {
     document.getElementById('produto-modal-titulo').textContent = '✏️ Editar Produto';
     document.getElementById('produto-linha').value = produto.linha;
     document.getElementById('produto-nome').value = produto.nome;
-    document.getElementById('produto-categoria').value = produto.categoria;
+    selecionarCategoria(produto.categoria);
     document.getElementById('produto-preco').value = produto.preco;
     document.getElementById('produto-ativo').checked = produto.ativo;
     if (produto.foto) {
