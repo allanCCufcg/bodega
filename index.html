@@ -676,48 +676,207 @@ function calcularTroco() {
 document.getElementById('valor-recebido').addEventListener('input', calcularTroco);
 
 async function finalizarVenda() {
-  if (carrinho.length === 0) { mostrarToast('❌ O carrinho está vazio.', 'erro'); return; }
-  if (!formaPagamentoSelecionada) { mostrarToast('❌ Escolha a forma de pagamento.', 'erro'); return; }
 
-  const total = carrinho.reduce((s, i) => s + i.quantidade * i.preco, 0);
-  const recebido = Number(document.getElementById('valor-recebido').value) || 0;
-  if (formaPagamentoSelecionada.toLowerCase().includes('dinheiro') && recebido > 0 && recebido < total) {
-    mostrarToast('❌ Valor recebido é menor que o total.', 'erro'); return;
+  if (carrinho.length === 0) {
+    mostrarToast(
+      '❌ O carrinho está vazio.',
+      'erro'
+    );
+    return;
   }
 
-  let obs = document.getElementById('carrinho-obs').value || '';
-  if (recebido > 0) obs = (obs ? obs + ' | ' : '') + 'Recebido: ' + brl(recebido) + ' | Troco: ' + brl(recebido - total);
+  if (!formaPagamentoSelecionada) {
+    mostrarToast(
+      '❌ Escolha a forma de pagamento.',
+      'erro'
+    );
+    return;
+  }
 
-  const btn = document.getElementById('btn-finalizar-venda');
+  const total =
+    carrinho.reduce(
+      (s, i) =>
+        s +
+        Number(i.quantidade) *
+        Number(i.preco),
+      0
+    );
+
+  const recebido =
+    Number(
+      document.getElementById(
+        'valor-recebido'
+      ).value
+    ) || 0;
+
+  if (
+    formaPagamentoSelecionada
+      .toLowerCase()
+      .includes('dinheiro') &&
+    recebido > 0 &&
+    recebido < total
+  ) {
+
+    mostrarToast(
+      '❌ Valor recebido é menor que o total.',
+      'erro'
+    );
+
+    return;
+  }
+
+  let obs =
+    document.getElementById(
+      'carrinho-obs'
+    ).value || '';
+
+  if (recebido > 0) {
+
+    obs =
+      (obs ? obs + ' | ' : '') +
+      'Recebido: ' +
+      brl(recebido) +
+      ' | Troco: ' +
+      brl(recebido - total);
+  }
+
+  const btn =
+    document.getElementById(
+      'btn-finalizar-venda'
+    );
+
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Salvando...';
+
+  btn.innerHTML =
+    '<span class="spinner"></span> Salvando...';
 
   try {
+
+    // ============================================================
+    // ENVIA TODAS AS INFORMAÇÕES DO PRODUTO
+    // ============================================================
+
+    const itensVenda =
+      carrinho.map(function(i) {
+
+        return {
+          produto: i.nome,
+          categoria: i.categoria || '',
+          preco: Number(i.preco) || 0,
+          quantidade: Number(i.quantidade) || 0,
+          total:
+            (
+              Number(i.preco) || 0
+            ) *
+            (
+              Number(i.quantidade) || 0
+            )
+        };
+
+      });
+
     const payload = {
-      itens: carrinho.map(i => ({ produto: i.nome, quantidade: i.quantidade })),
-      formaPagamento: formaPagamentoSelecionada,
-      atendente: document.getElementById('carrinho-atendente').value,
-      observacoes: obs,
-      data: hojeISO(),
-      hora: new Date().toTimeString().substring(0, 5)
+
+      itens: itensVenda,
+
+      formaPagamento:
+        formaPagamentoSelecionada,
+
+      atendente:
+        document.getElementById(
+          'carrinho-atendente'
+        ).value,
+
+      observacoes:
+        obs,
+
+      data:
+        hojeISO(),
+
+      hora:
+        new Date()
+          .toTimeString()
+          .substring(0, 5)
     };
-    const res = await apiPost('registrarVendaCarrinho', payload);
-    mostrarToast('✅ Venda registrada! Total: ' + brl(res.total), 'sucesso');
+
+    const res =
+      await apiPost(
+        'registrarVendaCarrinho',
+        payload
+      );
+
+    mostrarToast(
+      '✅ Venda registrada! Total: ' +
+      brl(res.total),
+      'sucesso'
+    );
+
+    // ============================================================
+    // LIMPA O CARRINHO
+    // ============================================================
 
     carrinho = [];
-    formaPagamentoSelecionada = null;
-    document.getElementById('carrinho-obs').value = '';
-    document.getElementById('valor-recebido').value = '';
-    document.querySelectorAll('#opcoes-pagamento button').forEach(b => b.classList.remove('selecionado'));
-    atualizarBarraCarrinho();
-    fecharModal('overlay-carrinho');
 
-    if (res.capacidade >= 80) mostrarToast('⚠️ A planilha está com ' + res.capacidade + '% de capacidade usada.', '');
+    formaPagamentoSelecionada =
+      null;
+
+    document.getElementById(
+      'carrinho-obs'
+    ).value = '';
+
+    document.getElementById(
+      'carrinho-atendente'
+    ).value = '';
+
+    document.getElementById(
+      'valor-recebido'
+    ).value = '';
+
+    document.querySelectorAll(
+      '#opcoes-pagamento button'
+    ).forEach(function(b) {
+      b.classList.remove(
+        'selecionado'
+      );
+    });
+
+    document.getElementById(
+      'troco-wrapper'
+    ).style.display = 'none';
+
+    document.getElementById(
+      'troco-info'
+    ).textContent = '';
+
+    atualizarBarraCarrinho();
+
+    fecharModal(
+      'overlay-carrinho'
+    );
+
+    if (res.capacidade >= 80) {
+
+      mostrarToast(
+        '⚠️ A planilha está com ' +
+        res.capacidade +
+        '% de capacidade usada.',
+        ''
+      );
+    }
+
   } catch (err) {
-    mostrarToast('❌ ' + err.message, 'erro');
+
+    mostrarToast(
+      '❌ ' + err.message,
+      'erro'
+    );
+
   } finally {
+
     btn.disabled = false;
-    btn.innerHTML = '✅ Finalizar Venda';
+
+    btn.innerHTML =
+      '✅ Finalizar Venda';
   }
 }
 
